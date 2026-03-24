@@ -24,6 +24,25 @@
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--txt);min-height:100dvh}
 
+/* LOGIN */
+#login-screen{position:fixed;inset:0;background:var(--bg);z-index:999;display:flex;align-items:center;justify-content:center;padding:24px}
+.login-box{background:var(--card);border-radius:20px;padding:32px 28px;width:100%;max-width:360px;box-shadow:0 8px 32px rgba(0,0,0,.12)}
+.login-logo{font-size:48px;text-align:center;margin-bottom:8px}
+.login-title{font-size:22px;font-weight:700;text-align:center;margin-bottom:4px}
+.login-sub{font-size:13px;color:var(--txt2);text-align:center;margin-bottom:28px}
+.login-inp{width:100%;padding:13px 14px;border-radius:var(--rads);border:1.5px solid var(--borde);background:var(--bg);color:var(--txt);font-size:15px;margin-bottom:12px;outline:none;-webkit-appearance:none}
+.login-inp:focus{border-color:var(--v)}
+.login-btn{width:100%;padding:14px;border-radius:var(--rads);border:none;background:var(--v);color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-top:4px}
+.login-btn:active{background:var(--vd)}
+.login-err{color:var(--r);font-size:13px;text-align:center;min-height:20px;margin-top:8px}
+
+/* STOCK BADGE */
+.stock-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px;margin-top:6px}
+.stock-badge.ok{background:var(--vl);color:var(--vd)}
+.stock-badge.low{background:var(--al);color:var(--ad)}
+.stock-badge.empty{background:var(--rl);color:var(--rd)}
+#stock-hint{min-height:28px;display:flex;align-items:center}
+
 /* NAV */
 .nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:0.5px solid var(--borde);display:flex;z-index:100;padding-bottom:env(safe-area-inset-bottom)}
 .nb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 4px 8px;gap:3px;border:none;background:transparent;color:var(--txt3);cursor:pointer;font-size:10px;font-weight:500}
@@ -143,6 +162,19 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 
 <div class="tcont" id="TC"></div>
 
+<!-- LOGIN SCREEN -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-logo">🍭</div>
+    <div class="login-title">Mis Chupetes</div>
+    <div class="login-sub">Ingresa para continuar</div>
+    <input class="login-inp" id="l-user" type="text" placeholder="Usuario" autocomplete="username" />
+    <input class="login-inp" id="l-pass" type="password" placeholder="Contraseña" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()" />
+    <button class="login-btn" onclick="doLogin()">Entrar</button>
+    <div class="login-err" id="l-err"></div>
+  </div>
+</div>
+
 <!-- ══ VENDER ═══════════════════════════════════════════════ -->
 <div class="pg on" id="pv">
   <div class="ph"><h1>🍭 Nueva venta</h1><p id="fecha-lbl"></p></div>
@@ -166,7 +198,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
     </div>
     <div class="f" id="f-sabor">
       <label>Sabor</label>
-      <select id="v-sab"><option value="">— Seleccionar sabor —</option></select>
+      <select id="v-sab" onchange="mostrarStockSabor(this.value)"><option value="">— Seleccionar sabor —</option></select>
+      <div id="stock-hint"></div>
       <div class="emsg">Selecciona un sabor</div>
     </div>
     <div class="r2">
@@ -383,6 +416,8 @@ async function guardarVenta() {
     if (!pto) { vErr('f-punto', 'Selecciona un punto de venta'); ok = false; }
   }
   if (!sab) { vErr('f-sabor', 'Selecciona un sabor'); ok = false; }
+  if (sab && stockCache[sab] === 0) { vErr('f-sabor', '❌ Sin stock disponible para ese sabor'); ok = false; }
+  if (sab && stockCache[sab] > 0 && cant > stockCache[sab]) { vErr('f-cant', `❌ Solo hay ${stockCache[sab]} disponibles`); ok = false; }
   if (!cant || cant < 1) { vErr('f-cant', 'Mínimo 1 chupete'); ok = false; }
   if (!prec || prec <= 0) { vErr('f-prec', 'Precio inválido'); ok = false; }
   if (!ok) return;
@@ -608,12 +643,63 @@ async function checkConn() {
   }
 }
 
+// ── login ───────────────────────────────────────────────────
+const CRED = { user: 'vendedor', pass: 'vendedor123' };
+function doLogin() {
+  const u = document.getElementById('l-user').value.trim();
+  const p = document.getElementById('l-pass').value;
+  const err = document.getElementById('l-err');
+  if (u === CRED.user && p === CRED.pass) {
+    sessionStorage.setItem('auth', '1');
+    document.getElementById('login-screen').style.display = 'none';
+  } else {
+    err.textContent = 'Usuario o contraseña incorrectos';
+    document.getElementById('l-pass').value = '';
+    document.getElementById('l-pass').focus();
+  }
+}
+function checkLogin() {
+  if (sessionStorage.getItem('auth') !== '1') {
+    document.getElementById('login-screen').style.display = 'flex';
+  } else {
+    document.getElementById('login-screen').style.display = 'none';
+  }
+}
+
+// ── stock hint al seleccionar sabor ───────────────────────────
+let stockCache = {};
+async function mostrarStockSabor(saborId) {
+  const hint = document.getElementById('stock-hint');
+  const btn = document.getElementById('btn-v');
+  hint.innerHTML = '';
+  if (!saborId) { btn.disabled = false; return; }
+  try {
+    const res = await api('GET', '/resumen');
+    const sabNombre = sabores.find(s => String(s.id) === String(saborId))?.nombre;
+    if (!sabNombre) return;
+    const st = res.stockPorSabor[sabNombre];
+    const disp = st ? Math.max(0, st.prod - st.vend) : 0;
+    stockCache[saborId] = disp;
+    if (disp === 0) {
+      hint.innerHTML = '<span class="stock-badge empty">📦 Sin stock — no se puede vender</span>';
+      btn.disabled = true;
+    } else if (disp < 10) {
+      hint.innerHTML = `<span class="stock-badge low">⚠️ Stock bajo: ${disp} disponibles</span>`;
+      btn.disabled = false;
+    } else {
+      hint.innerHTML = `<span class="stock-badge ok">✓ Stock: ${disp} disponibles</span>`;
+      btn.disabled = false;
+    }
+  } catch (e) { hint.innerHTML = ''; }
+}
+
 // ── init ────────────────────────────────────────────────────
 const fd = new Date();
 const fstr = fd.toLocaleDateString('es-PE', { weekday:'long', day:'numeric', month:'long' });
 document.getElementById('fecha-lbl').textContent = fstr;
 document.getElementById('fecha-hoy').textContent = fstr;
 
+checkLogin();
 checkConn();
 loadCatalogos();
 </script>

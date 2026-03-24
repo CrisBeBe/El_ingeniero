@@ -89,6 +89,19 @@ app.post('/api/ventas', async (req, res) => {
   if (cantidad < 1) return res.status(400).json({ error: 'Cantidad mínima: 1' });
   if (precio_unitario <= 0) return res.status(400).json({ error: 'Precio debe ser mayor a 0' });
 
+  // ── Validar stock disponible ───────────────────────────────
+  const [{ data: prod }, { data: vend }] = await Promise.all([
+    supabase.from('produccion').select('cantidad').eq('sabor_id', sabor_id),
+    supabase.from('ventas').select('cantidad').eq('sabor_id', sabor_id),
+  ]);
+  const totalProd = (prod || []).reduce((s, r) => s + r.cantidad, 0);
+  const totalVend = (vend || []).reduce((s, r) => s + r.cantidad, 0);
+  const stockDisp = totalProd - totalVend;
+  if (stockDisp <= 0)
+    return res.status(400).json({ error: '❌ Sin stock disponible para ese sabor' });
+  if (cantidad > stockDisp)
+    return res.status(400).json({ error: `❌ Stock insuficiente. Solo hay ${stockDisp} disponibles` });
+
   const total = Number((cantidad * precio_unitario).toFixed(2));
   const fecha = new Date().toISOString().slice(0, 10);
   const hora = new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
